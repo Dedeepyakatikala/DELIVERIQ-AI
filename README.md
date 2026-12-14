@@ -1,0 +1,109 @@
+# DeliverIQ AI
+
+**Tagline:** Predict smarter. Deliver faster. Understand every delay.
+
+DeliverIQ AI is an end-to-end food delivery delay prediction platform. It combines chronological machine-learning evaluation, FastAPI services, PostgreSQL analytics, a TF-IDF RAG knowledge agent, controlled agent orchestration, and a Streamlit operations dashboard.
+
+The dashboard includes a **Customer ETA** flow for trying an order estimate and an **Operations Intelligence** workspace for historical analysis. The current data is synthetic and the ETA flow is a model demo: it does not place orders, create tracking IDs, receive courier GPS, or refresh live traffic/weather feeds. Connect those production systems before using it for real customer commitments. Historical records are labelled as demo data in the UI.
+
+The **Predict Delivery Time** workspace can search Indian cities/addresses, list restaurants or hotels near the selected city, load additional results, route from a chosen place to a customer destination, and use routed distance/time in the ETA model. Set `GOOGLE_PLACES_API_KEY` in the untracked `.env` to use Google Places text search; it returns relevant results in pages of up to 20, with up to 60 results per query. Google requires an enabled billing account and a restricted API key. Google Places results link to directions in Google Maps; they are not drawn on the app's OpenStreetMap map. Without a Google key, place search uses Photon and Overpass, whose OSM coverage can be incomplete and whose public services are best effort. No search provider guarantees a literally exhaustive list of every business in a city. Routing uses OpenRouteService when configured and falls back to the OSRM demo service. For a public deployment with regular traffic, configure commercial/self-hosted providers and respect their terms.
+
+Location input supports any Indian city or town plus every state and union territory. The seeded generator now covers a representative city in each state/UT. Since the synthetic delivery-time formula is driven by route, preparation, weather, and traffic rather than city identity, the model uses those operational conditions to estimate across locations. Regenerate the dataset and retrain after pulling this change so your model artifact includes the expanded locations.
+
+## Previously measured results
+
+These are historical results from the original 5,000-row, three-city synthetic dataset (`synthetic-v1`). They are not validation results for the current India-wide generator. The original sealed-test feature file also contained a duplicate target column; the training and evaluation scripts did not select it as a feature, but that split does not meet the repository's corrected sealing rule. Regenerate a split with the current script and rerun training/evaluation before reporting results for this version.
+
+| Model | MAE | RMSE | R² |
+|---|---:|---:|---:|
+| Median baseline | 11.5765 | 14.8069 | -0.0113 |
+| Random Forest | 5.2151 | 6.5388 | 0.8028 |
+| HistGradientBoosting | 4.6739 | 5.8683 | 0.8412 |
+
+HistGradientBoosting was selected in that earlier run. The metrics remain for historical reference only.
+
+## Quick start
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+Copy-Item .env.example .env
+python scripts/generate_synthetic_data.py --rows 50000 --output data/processed/orders.csv
+python scripts/create_temporal_split.py --input data/processed/orders.csv --output data/splits --test-fraction 0.15
+python scripts/verify_split_integrity.py
+python scripts/train_models.py
+python scripts/evaluate_sealed_test.py
+python scripts/generate_test_predictions.py
+pytest -q
+```
+
+Start the API in one terminal:
+
+```powershell
+uvicorn src.api.main:app --host 127.0.0.1 --port 8000
+```
+
+Start the dashboard in a second terminal:
+
+```powershell
+streamlit run app.py
+```
+
+Open the Streamlit URL printed in the second terminal. Complete the data and training commands first so a model artifact and sample analytics are available.
+
+### API connection troubleshooting
+
+The dashboard reads `API_BASE_URL` from Streamlit secrets first, then the process environment, and otherwise uses `http://127.0.0.1:8000`. If a `localhost.run` tunnel expires, the local dashboard tries the local API once and shows a setup error if that API is not running. For a hosted dashboard, set `API_BASE_URL` to the active public FastAPI service URL; a local `127.0.0.1` address only works when both processes run on the same machine.
+
+## Architecture
+
+- Frontend: Streamlit and Plotly
+- API: FastAPI and Pydantic
+- ML: Scikit-learn preprocessing and regression models
+- Database: PostgreSQL with SQLAlchemy
+- RAG: TF-IDF over project documentation
+- Agents: deterministic supervisor, data, prediction, explanation, operations, and knowledge workflows
+- External integrations: Open-Meteo, OpenRouteService/OSRM, and optional TomTom
+
+## Major scripts
+
+- `scripts/generate_synthetic_data.py`: fixed-seed realistic synthetic orders
+- `scripts/create_temporal_split.py`: chronological train/validation/sealed-test split
+- `scripts/verify_split_integrity.py`: timestamp and order-ID overlap checks
+- `scripts/train_models.py`: baseline and candidate model training
+- `scripts/evaluate_sealed_test.py`: one-pass sealed-test evaluation
+- `scripts/generate_test_predictions.py`: required predictions CSV
+
+## Public deployment
+
+The repository includes Render configuration for separate API and Streamlit services:
+
+- `Dockerfile` builds the FastAPI API.
+- `Dockerfile.streamlit` builds the Streamlit dashboard.
+- `render.yaml` declares both services.
+- Demo model and 5,000-row CSV files are bundled for a working public demo.
+
+A PostgreSQL database is optional; if `DATABASE_URL` is unavailable, the API continues with CSV analytics and explicitly reports database status.
+
+Do not publish an external URL until it has been verified from a public browser. See `docs/deployment.md` for GitHub, Render, Streamlit Community Cloud, environment variables, and troubleshooting.
+
+## Full-size pipeline
+
+The scripts support 500,000 rows with `--rows 500000`. Development uses 5,000 rows to keep setup fast. Synthetic observations are not real customer transactions.
+
+## Database
+
+Start PostgreSQL with `docker compose up -d postgres`, apply the schema and indexes, then load the wide CSV:
+
+```powershell
+psql "postgresql://deliveriq:deliveriq@127.0.0.1:5432/deliveriq" -f sql/schema.sql
+psql "postgresql://deliveriq:deliveriq@127.0.0.1:5432/deliveriq" -f sql/indexes.sql
+python scripts/load_postgres.py --input data/processed/orders.csv
+```
+
+The loader validates rows and maps the CSV into zone, restaurant, rider, and orders tables. SQL window features are in `sql/features/`. Partitioning is documented in `sql/partitioning.sql`; it is not claimed as active until a migration executes successfully.
+
+## Deployment
+
+The included `Dockerfile` starts the FastAPI backend. `render.yaml` provides a Render service template. Set `DATABASE_URL`, `API_BASE_URL`, optional routing/weather/traffic keys, and model artifact paths through environment variables. No key is required for core predictions or chat.

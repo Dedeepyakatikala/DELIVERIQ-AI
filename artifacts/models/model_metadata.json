@@ -1,0 +1,54 @@
+{
+  "model_version": "20261214134113",
+  "dataset_version": "synthetic-v1-seed42",
+  "selected_model": "hist_gradient_boosting",
+  "feature_columns": [
+    "distance_km",
+    "estimated_prep_time_min",
+    "temperature_c",
+    "rainfall_mm",
+    "route_duration_min",
+    "rider_rating",
+    "active_rider_orders",
+    "order_hour",
+    "is_weekend",
+    "is_peak_hour",
+    "is_festival",
+    "city",
+    "city_zone",
+    "weather_condition",
+    "traffic_level",
+    "vehicle_type",
+    "demand_level"
+  ],
+  "prediction_stage": "order-placement-estimate",
+  "training_timestamp": "2026-12-14T13:41:13.144221+00:00",
+  "validation_metrics": {
+    "median_baseline": {
+      "mae": 11.576541766320712,
+      "rmse": 14.806877241508275,
+      "r2": -0.01130304121794623,
+      "median_absolute_error": 9.579525473434884,
+      "within_5_min_pct": 26.535947712418302,
+      "within_10_min_pct": 50.45751633986928
+    },
+    "random_forest": {
+      "mae": 5.21505546814769,
+      "rmse": 6.538849993764466,
+      "r2": 0.8027772044371297,
+      "median_absolute_error": 4.53652180221804,
+      "within_5_min_pct": 53.333333333333336,
+      "within_10_min_pct": 87.7124183006536
+    },
+    "hist_gradient_boosting": {
+      "mae": 4.673883682249671,
+      "rmse": 5.868263736825878,
+      "r2": 0.8411549777764531,
+      "median_absolute_error": 3.8445443210101686,
+      "within_5_min_pct": 61.43790849673203,
+      "within_10_min_pct": 90.06535947712419
+    }
+  },
+  "primary_metric": "mae",
+  "sealed_test_used": false
+}

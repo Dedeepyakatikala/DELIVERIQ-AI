@@ -1,0 +1,23 @@
+
+services:
+  - type: web
+    name: deliveriq-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: APP_ENV
+        value: production
+
+  - type: web
+    name: deliveriq-dashboard
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile.streamlit
+    envVars:
+      - key: API_BASE_URL
+        fromService:
+          name: deliveriq-api
+          type: web
+          envVarKey: RENDER_EXTERNAL_URL

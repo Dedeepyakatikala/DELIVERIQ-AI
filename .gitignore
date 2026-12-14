@@ -1,0 +1,32 @@
+# Secrets and local environment
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.log
+.pytest_cache/
+.cache/
+.coverage
+
+# Data and generated artifacts
+data/raw/*
+data/splits/*
+data/predictions/*
+!data/predictions/sealed_test_predictions.csv
+data/processed/*
+!data/processed/orders.csv
+artifacts/models/*
+!artifacts/models/.gitkeep
+!artifacts/models/delivery_time_model.joblib
+!artifacts/models/preprocessor.joblib
+!artifacts/models/model_metadata.json
+
+# Editors and notebooks
+.vscode/
+.ipynb_checkpoints/
+*.sqlite
+*.db
