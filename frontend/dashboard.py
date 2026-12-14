@@ -124,7 +124,9 @@ def run():
                 eta_col.metric('Estimated delivery duration', f'{eta:.0f} min')
                 confidence_col.metric('Estimate type', 'Model estimate')
                 st.success(f"If placed now, this order is estimated to arrive around {(order_time + pd.Timedelta(minutes=eta)).strftime('%I:%M %p')}.")
-                st.caption(f"Model {prediction.get('model_version', 'unknown')} · based on {distance:.1f} km, {traffic.lower()} traffic, and {prep:.0f} min preparation estimate. Actual arrival times can vary.")
+                method = prediction.get('prediction_method', 'trained-model')
+                method_label = 'trained model' if method == 'trained-model' else 'fallback estimate (model unavailable)'
+                st.caption(f"{method_label} · Model {prediction.get('model_version', 'unknown')} · based on {distance:.1f} km, {traffic.lower()} traffic, and {prep:.0f} min preparation estimate. Actual arrival times can vary.")
             except Exception as exc:
                 st.error(f'Could not create an estimate: {exc}')
                 st.caption('Check that the API is running and that a trained model artifact is available.')
@@ -323,31 +325,40 @@ def run():
                     st.session_state['route'] = route
                     st.session_state['route_origin'] = restaurant
                     st.session_state['route_destination'] = destination
-                    st.success(f"{route['road_distance_km']:.1f} km · {route['road_duration_min']:.0f} min road estimate · {route['source']}")
+                    if route.get('road_distance_km') is not None:
+                        st.success(f"{route['road_distance_km']:.1f} km · {route['road_duration_min']:.0f} min road estimate · {route['source']}")
+                    else:
+                        st.warning(f"Road routing is unavailable. Showing a straight-line preview ({route.get('straight_line_distance_km', 0):.1f} km); it is not a driving route or ETA.")
                 except Exception as exc:
                     st.error(f'Road routing unavailable: {exc}')
 
         route_is_current = bool(
             restaurant and destination
-            and st.session_state.get('route_origin', {}).get('osm_id') == restaurant.get('osm_id')
-            and st.session_state.get('route_destination', {}).get('osm_id') == destination.get('osm_id')
+            and st.session_state.get('route_origin', {}).get('latitude') == restaurant.get('latitude')
+            and st.session_state.get('route_origin', {}).get('longitude') == restaurant.get('longitude')
+            and st.session_state.get('route_destination', {}).get('latitude') == destination.get('latitude')
+            and st.session_state.get('route_destination', {}).get('longitude') == destination.get('longitude')
             and 'route' in st.session_state
         )
         if route_is_current:
             route = st.session_state['route']
             origin = st.session_state['route_origin']
             destination = st.session_state['route_destination']
-            if origin.get('source') == 'Google Places':
-                origin_text = requests.utils.quote(f"{origin['name']} {origin.get('address', '')}", safe='')
-                destination_text = requests.utils.quote(f"{destination['name']} {destination.get('label', '')}", safe='')
-                st.link_button('Open directions in Google Maps', f'https://www.google.com/maps/dir/?api=1&origin={origin_text}&destination={destination_text}&travelmode=driving')
+            origin_text = requests.utils.quote(f"{origin['name']} {origin.get('address', '')}", safe='')
+            destination_text = requests.utils.quote(f"{destination['name']} {destination.get('label', '')}", safe='')
+            directions_url = f'https://www.google.com/maps/dir/?api=1&origin={origin_text}&destination={destination_text}&travelmode=driving'
+            if origin.get('source') == 'Google Places' and route.get('source') != 'straight-line-fallback':
+                st.link_button('Open driving directions in Google Maps', directions_url)
             else:
                 geometry = route.get('geometry') or [[origin['latitude'], origin['longitude']], [destination['latitude'], destination['longitude']]]
                 route_map = go.Figure()
-                route_map.add_trace(go.Scattermapbox(lat=[point[0] for point in geometry], lon=[point[1] for point in geometry], mode='lines', line=dict(color='#31bdf6', width=5), name='Road route'))
+                route_map.add_trace(go.Scattermapbox(lat=[point[0] for point in geometry], lon=[point[1] for point in geometry], mode='lines', line=dict(color='#31bdf6', width=5), name='Approximate line' if route.get('source') == 'straight-line-fallback' else 'Road route'))
                 route_map.add_trace(go.Scattermapbox(lat=[origin['latitude'], destination['latitude']], lon=[origin['longitude'], destination['longitude']], mode='markers+text', text=[origin['name'], destination['name']], textposition='top right', marker=dict(size=12, color=['#2563eb', '#e11d48']), name='Stops'))
-                route_map.update_layout(mapbox=dict(style='open-street-map', center=dict(lat=sum(point[0] for point in geometry)/len(geometry), lon=sum(point[1] for point in geometry)/len(geometry)), zoom=11), margin=dict(l=0,r=0,t=20,b=0), height=320, paper_bgcolor='#ffffff', font=dict(color='#344054'), title=f"{route['road_distance_km']:.1f} km mapped road route · © OpenStreetMap contributors")
+                title = (f"{route['road_distance_km']:.1f} km mapped road route · © OpenStreetMap contributors" if route.get('road_distance_km') is not None else 'Approximate straight line only · © OpenStreetMap contributors')
+                route_map.update_layout(mapbox=dict(style='open-street-map', center=dict(lat=sum(point[0] for point in geometry)/len(geometry), lon=sum(point[1] for point in geometry)/len(geometry)), zoom=11), margin=dict(l=0,r=0,t=20,b=0), height=320, paper_bgcolor='#ffffff', font=dict(color='#344054'), title=title)
                 st.plotly_chart(route_map, use_container_width=True)
+                if route.get('source') == 'straight-line-fallback':
+                    st.link_button('Open driving directions in Google Maps', directions_url)
 
         with st.form('prediction'):
             left, right = st.columns(2)
@@ -376,7 +387,7 @@ def run():
                     observed_minutes = st.number_input('Actual delivery duration (min)', 0.0, 600.0, 30.0, step=1.0)
             submitted = st.form_submit_button('Predict delivery time')
 
-        if submitted and route_is_current and (
+        if submitted and route_is_current and st.session_state['route'].get('road_distance_km') is not None and (
             float(st.session_state['route']['road_distance_km']) < 0.1
             or float(st.session_state['route']['road_distance_km']) > 50
             or float(st.session_state['route']['road_duration_min']) > 300
@@ -386,7 +397,7 @@ def run():
             payload = {
                 'city': st.session_state.get('selected_route_city', {}).get('name', city_query),
                 'state': state, 'city_zone': zone,
-                'distance_km': float(st.session_state.get('route', {}).get('road_distance_km', 5.0)),
+                'distance_km': float(st.session_state.get('route', {}).get('road_distance_km') or 5.0) if route_is_current else 5.0,
                 'estimated_prep_time_min': prep, 'order_timestamp': timestamp.isoformat(),
                 'weather_condition': weather, 'temperature_c': temperature,
                 'rainfall_mm': rainfall, 'traffic_level': traffic,
@@ -395,12 +406,18 @@ def run():
             }
             if route_is_current:
                 route = st.session_state['route']
-                payload['route_duration_min'] = float(route['road_duration_min'])
-                payload['distance_km'] = float(route['road_distance_km'])
+                if route.get('road_distance_km') is not None:
+                    payload['route_duration_min'] = float(route['road_duration_min'])
+                    payload['distance_km'] = float(route['road_distance_km'])
+                else:
+                    payload['distance_km'] = min(50.0, max(0.1, float(route.get('straight_line_distance_km') or 4.0) * 1.3))
             try:
                 prediction = client.post('/predict', payload)
                 estimate = float(prediction['predicted_delivery_time_min'])
                 st.metric('Estimated delivery duration', f'{estimate:.1f} min')
+                method = prediction.get('prediction_method', 'trained-model')
+                if method != 'trained-model':
+                    st.warning('The trained model is unavailable; this duration uses the clearly labeled rule-based fallback.')
                 if observed_minutes <= estimate:
                     if progress == 'Delivered':
                         st.success(f'No delay: delivered in {observed_minutes:.1f} min, within the {estimate:.1f} min estimate.')
@@ -419,7 +436,10 @@ def run():
                         direction = 'adds to' if factor['effect'] == 'longer' else 'reduces'
                         st.markdown(f"**{factor['label']}**: {factor['observed_value']}  ")
                         st.caption(f"This factor {direction} the model's estimate by about {minutes:.1f} minutes.")
-                    st.caption('These are model attributions from the order conditions, not confirmed causes of the actual overrun.')
+                    if explanation.get('explanation_method') == 'transparent-heuristic':
+                        st.caption('These are components of the rule-based fallback estimate, not confirmed causes of the actual overrun.')
+                    else:
+                        st.caption('These are model attributions from the order conditions, not confirmed causes of the actual overrun.')
             except Exception as exc:
                 st.error(f'Prediction failed: {exc}')
 
@@ -427,20 +447,32 @@ def run():
         try:
             data = pd.read_csv('data/splits/sealed_test_features.csv')
             targets = pd.read_csv('data/predictions/sealed_test_predictions.csv')
+            chart_caption = 'Sealed-test prediction distribution.'
             if targets.empty or 'predicted_delivery_time_min' not in targets:
-                st.info('No sealed-test predictions are available yet. Run model evaluation to create them.')
+                raise FileNotFoundError('No stored prediction file')
+            if 'order_id' in data and 'order_id' in targets and 'traffic_level' in data:
+                chart = targets.merge(data[['order_id', 'traffic_level']], on='order_id', how='left')
             else:
-                if 'order_id' in data and 'order_id' in targets and 'traffic_level' in data:
-                    chart = targets.merge(data[['order_id', 'traffic_level']], on='order_id', how='left')
-                else:
-                    chart = targets.copy()
-                color = 'traffic_level' if 'traffic_level' in chart else None
-                distribution = px.histogram(chart, x='predicted_delivery_time_min', color=color, nbins=30, title='Predicted Duration Distribution', template='plotly_white')
-                distribution.update_layout(paper_bgcolor='#ffffff', plot_bgcolor='#ffffff', font=dict(color='#344054'), xaxis=dict(gridcolor='#edf1f5'), yaxis=dict(gridcolor='#edf1f5'))
-                st.plotly_chart(distribution, use_container_width=True)
-                st.caption('The chart shows prediction distribution; the explanation page identifies model-attributed delay factors.')
+                chart = targets.copy()
         except Exception:
-            st.info('Run model training to generate prediction data.')
+            try:
+                from src.features.feature_engineering import FEATURE_COLUMNS, add_prediction_features
+                from src.models.predict import DeliveryPredictor
+
+                source = pd.read_csv('data/processed/orders.csv', parse_dates=['order_timestamp']).tail(500).copy()
+                enriched = add_prediction_features(source)
+                predicted = DeliveryPredictor().model.predict(enriched[FEATURE_COLUMNS])
+                chart = pd.DataFrame({'predicted_delivery_time_min': predicted, 'traffic_level': source['traffic_level']})
+                chart_caption = 'On-demand predictions for up to 500 recent demo records; these are historical synthetic data, not live orders.'
+            except Exception as exc:
+                chart = pd.DataFrame()
+                st.warning(f'Predictions are unavailable: {exc}')
+        if not chart.empty and 'predicted_delivery_time_min' in chart:
+            color = 'traffic_level' if 'traffic_level' in chart else None
+            distribution = px.histogram(chart, x='predicted_delivery_time_min', color=color, nbins=30, title='Predicted Duration Distribution', template='plotly_white')
+            distribution.update_layout(paper_bgcolor='#ffffff', plot_bgcolor='#ffffff', font=dict(color='#344054'), xaxis=dict(gridcolor='#edf1f5'), yaxis=dict(gridcolor='#edf1f5'))
+            st.plotly_chart(distribution, use_container_width=True)
+            st.caption(chart_caption)
 
     elif page == 'Operations Assistant':
         st.markdown('## Operations Assistant')

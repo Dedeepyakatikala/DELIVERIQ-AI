@@ -2,8 +2,13 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from functools import lru_cache
+import threading
+import time
 
 import requests
+
+_NOMINATIM_LOCK = threading.Lock()
+_NOMINATIM_LAST_REQUEST = 0.0
 
 
 class PlaceClient:
@@ -49,29 +54,69 @@ class PlaceClient:
 
     @lru_cache(maxsize=256)
     def search(self, query: str, limit: int = 10) -> list[dict]:
-        response = requests.get(
-            f'{self.photon_base_url}/api',
-            params={'q': query, 'limit': min(max(limit, 1), 20), 'lang': 'en'},
-            headers=self.headers,
-            timeout=12,
-        )
-        response.raise_for_status()
+        try:
+            response = requests.get(
+                f'{self.photon_base_url}/api',
+                params={'q': query, 'limit': min(max(limit, 1), 20), 'lang': 'en'},
+                headers=self.headers,
+                timeout=8,
+            )
+            response.raise_for_status()
+            payload = response.json()
+            if not isinstance(payload, dict):
+                raise ValueError('Photon returned an invalid geocoding response')
+            features = payload.get('features', [])
+            if not features:
+                raise ValueError('Photon returned no matching places')
+        except (requests.RequestException, ValueError):
+            # Photon is not always reachable from hosted app networks. Nominatim
+            # provides a second geocoder; keep the same normalized response shape.
+            global _NOMINATIM_LAST_REQUEST
+            with _NOMINATIM_LOCK:
+                wait = 1.0 - (time.monotonic() - _NOMINATIM_LAST_REQUEST)
+                if wait > 0:
+                    time.sleep(wait)
+                _NOMINATIM_LAST_REQUEST = time.monotonic()
+                response = requests.get(
+                    'https://nominatim.openstreetmap.org/search',
+                    params={'q': query, 'format': 'jsonv2', 'addressdetails': 1, 'limit': min(max(limit, 1), 20), 'countrycodes': 'in'},
+                    headers={**self.headers, 'User-Agent': 'DeliverIQ-AI/0.1'},
+                    timeout=10,
+                )
+            response.raise_for_status()
+            features = response.json()
         results = []
-        for feature in response.json().get('features', []):
-            properties = feature.get('properties') or {}
-            coordinates = feature.get('geometry', {}).get('coordinates') or []
-            if len(coordinates) < 2:
-                continue
-            results.append({
-                'label': ', '.join(str(value) for value in [properties.get('name'), properties.get('city'), properties.get('state'), properties.get('country')] if value),
-                'name': properties.get('name') or properties.get('city') or 'Unnamed place',
-                'city': properties.get('city') or properties.get('name') or '',
-                'state': properties.get('state') or '',
-                'country': properties.get('country') or '',
-                'longitude': float(coordinates[0]),
-                'latitude': float(coordinates[1]),
-                'osm_id': properties.get('osm_id'),
-            })
+        if features and isinstance(features[0], dict) and 'geometry' in features[0]:
+            for feature in features:
+                properties = feature.get('properties') or {}
+                coordinates = (feature.get('geometry') or {}).get('coordinates') or []
+                if len(coordinates) < 2:
+                    continue
+                results.append({
+                    'label': ', '.join(str(value) for value in [properties.get('name'), properties.get('city'), properties.get('state'), properties.get('country')] if value),
+                    'name': properties.get('name') or properties.get('city') or 'Unnamed place',
+                    'city': properties.get('city') or properties.get('name') or '',
+                    'state': properties.get('state') or '', 'country': properties.get('country') or '',
+                    'longitude': float(coordinates[0]), 'latitude': float(coordinates[1]),
+                    'osm_id': properties.get('osm_id'), 'source': 'OpenStreetMap / Photon',
+                })
+        else:
+            for feature in features:
+                address = feature.get('address') or {}
+                name = feature.get('name') or feature.get('display_name', '').split(',')[0]
+                try:
+                    latitude, longitude = float(feature['lat']), float(feature['lon'])
+                except (KeyError, TypeError, ValueError):
+                    continue
+                city = address.get('city') or address.get('town') or address.get('village') or address.get('municipality') or name
+                state = address.get('state', '')
+                country = address.get('country', '')
+                results.append({
+                    'label': ', '.join(value for value in [name, city, state, country] if value),
+                    'name': name or city, 'city': city, 'state': state, 'country': country,
+                    'longitude': longitude, 'latitude': latitude,
+                    'osm_id': feature.get('osm_id'), 'source': 'OpenStreetMap / Nominatim',
+                })
         return results
 
     @lru_cache(maxsize=256)

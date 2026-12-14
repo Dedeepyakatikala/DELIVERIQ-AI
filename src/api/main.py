@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import logging
+import math
 import subprocess
 from pathlib import Path
 from datetime import datetime, timezone
@@ -19,6 +21,7 @@ from src.integrations.place_client import PlaceClient
 from src.models.predict import DeliveryPredictor
 
 app = FastAPI(title='DeliverIQ AI', version=settings.app_version)
+logger = logging.getLogger(__name__)
 app.add_middleware(CORSMiddleware, allow_origins=['*'], allow_methods=['*'], allow_headers=['*'])
 place_client = PlaceClient(settings.photon_base_url, settings.overpass_api_url, settings.google_places_api_key)
 
@@ -101,26 +104,47 @@ def version():
 
 @app.post('/predict')
 def predict(request: OrderRequest):
+    order = request.model_dump()
+    order['order_hour'] = pd.Timestamp(request.order_timestamp).hour
+    order['is_peak_hour'] = int(order['order_hour'] in [12, 13, 18, 19, 20, 21])
+    order['is_weekend'] = int(pd.Timestamp(request.order_timestamp).dayofweek >= 5)
+    order['demand_level'] = 'Very High' if request.is_festival else ('High' if order['is_peak_hour'] else 'Normal')
+    order['route_duration_min'] = request.route_duration_min
+    if order['route_duration_min'] is None:
+        order['route_duration_min'] = request.distance_km * ({'Low': 2.6, 'Medium': 3.0, 'High': 3.8, 'Jam': 4.2}[request.traffic_level])
     try:
-        predictor = DeliveryPredictor(settings.model_path)
-        order = request.model_dump()
-        order['order_hour'] = pd.Timestamp(request.order_timestamp).hour
-        order['is_peak_hour'] = int(order['order_hour'] in [12, 13, 18, 19, 20, 21])
-        order['is_weekend'] = int(pd.Timestamp(request.order_timestamp).dayofweek >= 5)
-        order['demand_level'] = 'Very High' if request.is_festival else ('High' if order['is_peak_hour'] else 'Normal')
-        order['route_duration_min'] = getattr(request, 'route_duration_min', None)
-        if order['route_duration_min'] is None:
-            order['route_duration_min'] = request.distance_km * ({'Low': 2.6, 'Medium': 3.0, 'High': 3.8, 'Jam': 4.2}[request.traffic_level])
-        prediction, details = predictor.predict(order)
+        try:
+            predictor = DeliveryPredictor(settings.model_path)
+            prediction, details = predictor.predict(order)
+            method = 'trained-model'
+            available = details['feature_availability']
+            model_version = read_model_metadata().get('model_version', 'unknown')
+        except FileNotFoundError:
+            raise
+        except Exception:
+            logger.exception('Trained model failed; using the documented ETA fallback')
+            traffic_delay = {'Low': 0, 'Medium': 3, 'High': 9, 'Jam': 16}[request.traffic_level]
+            vehicle_delay = {'Motorcycle': 0, 'Scooter': 1, 'Bicycle': 4, 'Other': 3}[request.vehicle_type]
+            rainfall_delay = request.rainfall_mm * (0.7 if request.rainfall_mm > 8 else 0.2)
+            prediction = max(10.0, min(180.0, 8 + order['route_duration_min'] + request.estimated_prep_time_min * 0.55
+                + request.distance_km * 0.7 + traffic_delay + rainfall_delay + request.active_rider_orders * 2.2
+                + 4 * order['is_peak_hour'] + 7 * request.is_festival + (5 - request.rider_rating) * 2.5 + vehicle_delay))
+            method = 'transparent-heuristic-fallback'
+            available = {}
+            model_version = 'fallback'
         return {
             'predicted_delivery_time_min': round(prediction, 2),
-            'model_version': read_model_metadata().get('model_version', 'unknown'),
+            'model_version': model_version,
+            'prediction_method': method,
             'prediction_stage': 'order-placement-estimate',
-            'important_features': details['feature_availability'],
+            'important_features': available,
             'unavailable_optional_fields': [],
         }
     except FileNotFoundError as exc:
         raise HTTPException(status_code=503, detail=str(exc))
+    except Exception as exc:
+        logger.exception('Delivery prediction failed')
+        raise HTTPException(status_code=503, detail=f'Delivery model could not process this request: {exc}') from exc
 
 
 @app.post('/explain')
@@ -153,6 +177,35 @@ def explain(request: OrderRequest):
         }
     except FileNotFoundError as exc:
         raise HTTPException(status_code=503, detail=str(exc))
+    except Exception:
+        logger.exception('Model explanation unavailable; returning a transparent condition breakdown')
+        order = request.model_dump()
+        order['order_hour'] = pd.Timestamp(request.order_timestamp).hour
+        order['is_peak_hour'] = int(order['order_hour'] in [12, 13, 18, 19, 20, 21])
+        route_minutes = request.route_duration_min if request.route_duration_min is not None else request.distance_km * ({'Low': 2.6, 'Medium': 3.0, 'High': 3.8, 'Jam': 4.2}[request.traffic_level])
+        values = [
+            ('Road travel estimate', route_minutes, route_minutes, 'Estimated route time contributes to the duration.'),
+            ('Preparation estimate', request.estimated_prep_time_min, request.estimated_prep_time_min * 0.55, 'Preparation time contributes to the duration.'),
+            ('Traffic', request.traffic_level, {'Low': 0, 'Medium': 3, 'High': 9, 'Jam': 16}[request.traffic_level], 'Higher traffic adds time in this fallback estimate.'),
+            ('Rainfall', request.rainfall_mm, request.rainfall_mm * (0.7 if request.rainfall_mm > 8 else 0.2), 'Rainfall adds time in this fallback estimate.'),
+            ('Active rider orders', request.active_rider_orders, request.active_rider_orders * 2.2, 'Rider workload adds time in this fallback estimate.'),
+            ('Peak hour', bool(order['is_peak_hour']), 4 * order['is_peak_hour'], 'Peak hours add time in this fallback estimate.'),
+            ('Festival demand', bool(request.is_festival), 7 * request.is_festival, 'Festival demand adds time in this fallback estimate.'),
+            ('Rider rating', request.rider_rating, max(0, (5 - request.rider_rating) * 2.5), 'A lower rider rating adds time in this fallback estimate.'),
+        ]
+        factors = [
+            {'label': label, 'observed_value': observed, 'contribution': round(float(minutes), 2),
+             'effect': 'longer', 'reason': reason}
+            for label, observed, minutes, reason in values if float(minutes) > 0
+        ]
+        factors.sort(key=lambda item: item['contribution'], reverse=True)
+        return {
+            'predicted_delivery_time_min': None,
+            'main_contributors': factors[:5],
+            'plain_english': 'Rule-based condition breakdown: ' + '; '.join(item['reason'] for item in factors[:3]),
+            'explanation_method': 'transparent-heuristic',
+            'caveats': ['These are components of a fallback rule, not measured causes of the actual delay.'],
+        }
 
 
 @app.post('/agent/analyze')
@@ -169,8 +222,8 @@ def location_cities(state: str = Query(min_length=2, max_length=100)):
         places = place_client.search(f'{state}, India', limit=20)
         filtered = [place for place in places if place['country'].lower() in {'india', 'भारत'} and (not place['state'] or place['state'].casefold() == state.casefold())]
         unique = {place['name'].casefold(): place for place in filtered}
-        return {'state': state, 'cities': list(unique.values()), 'source': 'OpenStreetMap / Photon'}
-    except requests.RequestException as exc:
+        return {'state': state, 'cities': list(unique.values()), 'source': places[0].get('source', 'OpenStreetMap') if places else 'OpenStreetMap'}
+    except (requests.RequestException, ValueError) as exc:
         raise HTTPException(status_code=503, detail=f'City lookup is temporarily unavailable: {exc}')
 
 
@@ -178,8 +231,9 @@ def location_cities(state: str = Query(min_length=2, max_length=100)):
 def location_search(q: str = Query(min_length=3, max_length=200)):
     try:
         results = place_client.search(f'{q}, India', limit=8)
-        return {'results': [place for place in results if place['country'].lower() in {'india', 'भारत'}], 'source': 'OpenStreetMap / Photon'}
-    except requests.RequestException as exc:
+        filtered = [place for place in results if place['country'].lower() in {'india', 'भारत'}]
+        return {'results': filtered, 'source': filtered[0].get('source', 'OpenStreetMap') if filtered else 'OpenStreetMap'}
+    except (requests.RequestException, ValueError) as exc:
         raise HTTPException(status_code=503, detail=f'Address search is temporarily unavailable: {exc}')
 
 
@@ -188,7 +242,7 @@ def location_restaurants(latitude: float = Query(ge=-90, le=90), longitude: floa
     try:
         places = place_client.places(latitude, longitude, category='restaurant', radius_m=8000)
         return {'restaurants': places, 'source': places[0]['source'] if places else 'OpenStreetMap search', 'attribution': '© OpenStreetMap contributors'}
-    except requests.RequestException as exc:
+    except (requests.RequestException, ValueError) as exc:
         raise HTTPException(status_code=503, detail=f'Restaurant search is temporarily unavailable: {exc}')
 
 
@@ -203,16 +257,21 @@ def location_places(
     try:
         if settings.google_places_api_key and location:
             category_query = {'restaurant': 'restaurants', 'hotel': 'hotels', 'both': 'restaurants and hotels'}[category]
-            result = place_client.google_places(f'{category_query} in {location}, India', page_token=page_token, category=category)
-            places = result['places']
-            next_page_token = result['next_page_token']
-            source = result['source']
+            try:
+                result = place_client.google_places(f'{category_query} in {location}, India', page_token=page_token, category=category)
+                places = result['places']
+                next_page_token = result['next_page_token']
+                source = result['source']
+            except (requests.RequestException, ValueError):
+                places = place_client.places(latitude, longitude, category=category, radius_m=8000)
+                next_page_token = None
+                source = places[0]['source'] if places else 'OpenStreetMap search'
         else:
             places = place_client.places(latitude, longitude, category=category, radius_m=8000)
             next_page_token = None
             source = places[0]['source'] if places else 'OpenStreetMap search'
         return {'places': places, 'next_page_token': next_page_token, 'category': category, 'source': source, 'attribution': '© OpenStreetMap contributors' if source.startswith('OpenStreetMap') else None}
-    except requests.RequestException as exc:
+    except (requests.RequestException, ValueError) as exc:
         raise HTTPException(status_code=503, detail=f'Place search is temporarily unavailable: {exc}')
 
 
@@ -228,7 +287,20 @@ def routing_route(request: RouteRequest):
         (request.end_latitude, request.end_longitude),
     )
     if route['road_distance_km'] is None:
-        raise HTTPException(status_code=503, detail='Routing provider is unavailable')
+        # Return an explicit straight-line fallback so the dashboard can still
+        # show both stops and offer external driving directions.
+        lat1, lon1 = math.radians(request.start_latitude), math.radians(request.start_longitude)
+        lat2, lon2 = math.radians(request.end_latitude), math.radians(request.end_longitude)
+        delta_lat, delta_lon = lat2 - lat1, lon2 - lon1
+        haversine = 2 * 6371 * math.asin(math.sqrt(
+            math.sin(delta_lat / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(delta_lon / 2) ** 2
+        ))
+        return {
+            'road_distance_km': None, 'road_duration_min': None,
+            'straight_line_distance_km': round(haversine, 2),
+            'geometry': [[request.start_latitude, request.start_longitude], [request.end_latitude, request.end_longitude]],
+            'source': 'straight-line-fallback',
+        }
     return route
 
 
