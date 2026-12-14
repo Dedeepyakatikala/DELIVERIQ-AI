@@ -8,8 +8,8 @@ import pandas as pd
 
 
 def create_split(input_csv: str, output_dir: str = 'data/splits', test_fraction: float = 0.15) -> dict:
-    if not 0 < test_fraction < 0.5:
-        raise ValueError('test_fraction must be greater than 0 and less than 0.5')
+    if not 0.15 <= test_fraction < 0.5:
+        raise ValueError('test_fraction must be at least 0.15 and less than 0.5')
     frame = pd.read_csv(input_csv, parse_dates=['order_timestamp'])
     required = {'order_id', 'order_timestamp', 'actual_delivery_time_min'}
     missing = sorted(required - set(frame.columns))
@@ -55,6 +55,8 @@ def create_split(input_csv: str, output_dir: str = 'data/splits', test_fraction:
         'test_end': str(test['order_timestamp'].max()),
         'test_fraction': test_fraction,
         'labels_separate': True,
+        'festival_rows_in_test': int(test['is_festival'].fillna(0).astype(int).sum()) if 'is_festival' in test else None,
+        'shifted_festival_rows_in_test': int(test['festival_shift'].fillna(0).astype(int).sum()) if 'festival_shift' in test else None,
     }
     (out / 'split_metadata.json').write_text(json.dumps(metadata, indent=2), encoding='utf-8')
     return metadata

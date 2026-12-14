@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS orders (
     estimated_prep_time_min NUMERIC(6,2),
     actual_prep_time_min NUMERIC(6,2),
     weather_condition TEXT,
+    weather_source TEXT NOT NULL DEFAULT 'unknown',
     temperature_c NUMERIC(5,2),
     rainfall_mm NUMERIC(8,3),
     traffic_level TEXT CHECK (traffic_level IN ('Low', 'Medium', 'High', 'Jam')),

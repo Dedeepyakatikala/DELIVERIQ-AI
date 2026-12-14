@@ -14,6 +14,9 @@ def verify(split_dir: str = 'data/splits') -> dict:
         raise ValueError('Sealed test feature file contains the target column')
     if train.empty or validation.empty or test.empty:
         raise ValueError('Train, validation, and sealed test splits must all contain rows')
+    total_rows = len(train) + len(validation) + len(test)
+    if len(test) / total_rows < 0.15:
+        raise ValueError('Sealed test set must contain at least 15% of all rows')
     if not train['order_timestamp'].max() < validation['order_timestamp'].min():
         raise ValueError('Train and validation timestamps overlap or are out of order')
     if not validation['order_timestamp'].max() < test['order_timestamp'].min():

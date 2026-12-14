@@ -14,6 +14,8 @@ def test_health():
 def test_version():
     response = client.get('/version')
     assert response.status_code == 200
+    assert response.json()['git_commit']
+    assert 'model_version' in response.json()
 
 
 def test_predict_validation():

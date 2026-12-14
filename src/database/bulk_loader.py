@@ -11,7 +11,7 @@ from src.data.validate_data import validate_orders
 ORDER_COLUMNS = [
     'order_id', 'restaurant_id', 'rider_id', 'city_zone_id', 'order_timestamp', 'state',
     'distance_km', 'estimated_prep_time_min', 'actual_prep_time_min', 'weather_condition',
-    'temperature_c', 'rainfall_mm', 'traffic_level', 'route_duration_min', 'rider_rating',
+    'weather_source', 'temperature_c', 'rainfall_mm', 'traffic_level', 'route_duration_min', 'rider_rating',
     'active_rider_orders', 'vehicle_type', 'vehicle_condition', 'order_hour', 'order_day',
     'is_weekend', 'is_peak_hour', 'is_festival', 'festival_name', 'demand_level',
     'actual_delivery_time_min', 'data_source', 'is_synthetic',
@@ -99,7 +99,7 @@ def load_csv(csv_path: str, table_name: str = 'orders', database_url: str | None
 
         for column in ORDER_COLUMNS:
             if column not in frame:
-                frame[column] = None
+                frame[column] = 'unknown' if column == 'weather_source' else None
         orders = frame[ORDER_COLUMNS].drop_duplicates('order_id')
 
         metadata = MetaData()

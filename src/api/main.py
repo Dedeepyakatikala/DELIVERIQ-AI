@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+import os
 import subprocess
 from pathlib import Path
 from datetime import datetime, timezone
@@ -64,8 +65,11 @@ class RouteRequest(BaseModel):
 
 
 def git_commit() -> str:
+    configured = os.getenv('GIT_COMMIT') or os.getenv('RENDER_GIT_COMMIT') or os.getenv('SOURCE_VERSION')
+    if configured:
+        return configured[:40]
     try:
-        return subprocess.check_output(['git', 'rev-parse', '--short', 'HEAD'], cwd='.', text=True).strip()
+        return subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd='.', text=True).strip()
     except Exception:
         return 'unavailable'
 
@@ -97,7 +101,7 @@ def version():
         'application_version': settings.app_version,
         'git_commit': git_commit(),
         'model_version': metadata.get('model_version', 'not-trained'),
-        'dataset_version': metadata.get('dataset_version', 'synthetic-v2-india-state-cities-seed42'),
+        'dataset_version': metadata.get('dataset_version', 'synthetic-v3-india-state-cities-festival-shift-seed42'),
         'api_version': 'v1',
     }
 

@@ -41,6 +41,8 @@ def validate_orders(df: pd.DataFrame) -> tuple[pd.DataFrame, list[str]]:
     data['vehicle_type'] = data['vehicle_type'].where(data['vehicle_type'].isin(VALID_VEHICLES), 'Other')
     for column in ('weather_condition', 'city', 'city_zone', 'vehicle_condition'):
         data[column] = data[column].fillna('Unknown').astype(str)
+    if 'weather_source' in data:
+        data['weather_source'] = data['weather_source'].fillna('unknown').astype(str)
 
     data['order_hour'] = data['order_timestamp'].dt.hour
     data['order_day'] = data['order_timestamp'].dt.day_name()

@@ -8,7 +8,7 @@ class Settings(BaseSettings):
     app_version: str = '0.1.0'
     api_host: str = '127.0.0.1'
     api_port: int = 8000
-    database_url: str = 'postgresql+psycopg://deliveriq:deliveriq@127.0.0.1:5432/deliveriq'
+    database_url: str = 'postgresql+psycopg://deliveriq@127.0.0.1:5432/deliveriq'
     api_base_url: str = 'http://127.0.0.1:8000'
     open_meteo_base_url: str = 'https://api.open-meteo.com/v1'
     open_meteo_historical_url: str = 'https://archive-api.open-meteo.com/v1/archive'

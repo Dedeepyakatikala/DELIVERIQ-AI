@@ -4,16 +4,62 @@ services:
     environment:
       POSTGRES_DB: deliveriq
       POSTGRES_USER: deliveriq
-      POSTGRES_PASSWORD: deliveriq
+      # Local-only development database: trust auth, restricted to loopback port.
+      POSTGRES_HOST_AUTH_METHOD: trust
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - deliveriq_pg:/var/lib/postgresql/data
+      - ./sql/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./sql/indexes.sql:/docker-entrypoint-initdb.d/02-indexes.sql:ro
+      - ./sql/migrations/001_weather_source.sql:/docker-entrypoint-initdb.d/03-weather-source.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U deliveriq -d deliveriq"]
       interval: 5s
       timeout: 5s
       retries: 10
+
+  data-loader:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: deliveriq-app
+    command: ["python", "scripts/load_postgres.py", "--input", "data/processed/orders.csv"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://deliveriq@postgres:5432/deliveriq
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      APP_ENV: development
+      DATABASE_URL: postgresql+psycopg://deliveriq@postgres:5432/deliveriq
+      GIT_COMMIT: ${GIT_COMMIT:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GOOGLE_PLACES_API_KEY: ${GOOGLE_PLACES_API_KEY:-}
+      OPENROUTESERVICE_API_KEY: ${OPENROUTESERVICE_API_KEY:-}
+      TOMTOM_API_KEY: ${TOMTOM_API_KEY:-}
+    ports:
+      - "8000:8000"
+    depends_on:
+      data-loader:
+        condition: service_completed_successfully
+
+  dashboard:
+    build:
+      context: .
+      dockerfile: Dockerfile.streamlit
+    environment:
+      API_BASE_URL: http://api:8000
+    ports:
+      - "8501:8501"
+    depends_on:
+      - api
 
 volumes:
   deliveriq_pg:

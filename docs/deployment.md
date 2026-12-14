@@ -25,6 +25,8 @@ The dashboard receives `API_BASE_URL` from its environment or Streamlit secrets.
    - Prediction works.
    - The routing endpoint works or returns an unavailable state gracefully.
 
+The `/version` endpoint uses `RENDER_GIT_COMMIT` when supplied by the host, otherwise `GIT_COMMIT`, then a local Git checkout. The container image does not include `.git`.
+
 ## Option B: Streamlit Community Cloud
 
 1. Push the repository to GitHub.
@@ -50,6 +52,7 @@ The demo works without PostgreSQL, using the bundled processed CSV. A PostgreSQL
 ## Optional keys
 
 - `GROQ_API_KEY`: optional language formatting.
+- `GOOGLE_PLACES_API_KEY`: optional restaurant/hotel lookup.
 - `OPENROUTESERVICE_API_KEY`: optional enhanced routing.
 - `TOMTOM_API_KEY`: optional live traffic.
 - `LLM_API_KEY`: reserved for a compatible custom OpenAI-style endpoint.

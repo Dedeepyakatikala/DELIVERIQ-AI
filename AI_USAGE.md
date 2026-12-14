@@ -32,12 +32,3 @@ This document records actual implementation mistakes encountered during developm
 
 **Correction:** Wrapped timestamp construction in `pd.Series(...)` so the pandas datetime API was valid.
 
-## 4. Dependency alignment mistake
-
-**Suggestion/generated state:** The initial environment had FastAPI 0.104.1 with Pydantic 2.5.0 and lacked `pydantic-settings`.
-
-**Why incorrect:** The settings module could not import, and the package versions were not aligned with the pinned requirements.
-
-**Detection:** API test collection failed with `ModuleNotFoundError: pydantic_settings`.
-
-**Correction:** Installed `pydantic-settings`, FastAPI 0.115.12, Starlette 0.46.2, and the database HTTP dependencies.
