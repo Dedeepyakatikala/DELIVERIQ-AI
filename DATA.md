@@ -9,11 +9,11 @@ The project is designed to accept the Hugging Face Zomato delivery mirror and Ka
 
 A mirror licence does not replace the original dataset's terms. The repository therefore provides a seeded synthetic fallback and source labels rather than assuming licensing or column availability.
 
-The bundled `data/processed/orders.csv` contains 5,000 synthetic demo rows. `scripts/prepare_submission.py` regenerates the reproducible 500,000-row submission dataset; no external data is fetched by that pipeline.
+The bundled `data/processed/orders.csv` contains 500,000 synthetic historical rows. The synthetic rows are not real delivery transactions. `scripts/prepare_submission.py` regenerates this dataset; no external data is fetched by that pipeline. The dashboard's Public Restaurant Directory separately uses live public OpenStreetMap listings; those are business/place records, not order records.
 
 ## Internal schema
 
-The current generated CSV columns are: `order_id`, `order_timestamp`, `city`, `state`, `city_zone`, `restaurant_id`, `rider_id`, `distance_km`, `estimated_prep_time_min`, `actual_prep_time_min`, `weather_condition`, `weather_source`, `temperature_c`, `rainfall_mm`, `traffic_level`, `route_duration_min`, `rider_rating`, `active_rider_orders`, `vehicle_type`, `vehicle_condition`, `order_hour`, `order_day`, `is_weekend`, `is_peak_hour`, `is_festival`, `festival_shift`, `festival_name`, `demand_level`, `actual_delivery_time_min`, `data_source`, and `is_synthetic`. `actual_delivery_time_min` is the only target. The bundled 5,000-row file predates the `weather_source` and `festival_shift` fields; rerun the pipeline to create the current schema. The API accepts free-text Indian city/town names and a state/UT selection.
+The current generated CSV columns are: `order_id`, `order_timestamp`, `city`, `state`, `city_zone`, `restaurant_id`, `rider_id`, `distance_km`, `estimated_prep_time_min`, `actual_prep_time_min`, `weather_condition`, `weather_source`, `temperature_c`, `rainfall_mm`, `traffic_level`, `route_duration_min`, `rider_rating`, `active_rider_orders`, `vehicle_type`, `vehicle_condition`, `order_hour`, `order_day`, `is_weekend`, `is_peak_hour`, `is_festival`, `festival_shift`, `festival_name`, `demand_level`, `actual_delivery_time_min`, `data_source`, and `is_synthetic`. `actual_delivery_time_min` is the only target. The API accepts free-text Indian city/town names and a state/UT selection.
 
 ## Synthetic assumptions
 

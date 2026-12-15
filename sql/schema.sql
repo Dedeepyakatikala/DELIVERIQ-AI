@@ -53,6 +53,7 @@ CREATE TABLE IF NOT EXISTS orders (
     is_weekend SMALLINT CHECK (is_weekend IN (0,1)),
     is_peak_hour SMALLINT CHECK (is_peak_hour IN (0,1)),
     is_festival SMALLINT CHECK (is_festival IN (0,1)),
+    festival_shift SMALLINT CHECK (festival_shift IN (0,1)),
     festival_name TEXT,
     demand_level TEXT,
     actual_delivery_time_min NUMERIC(8,2) CHECK (actual_delivery_time_min >= 0),

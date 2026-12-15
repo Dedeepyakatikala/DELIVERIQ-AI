@@ -5,6 +5,7 @@ import logging
 import math
 import os
 import subprocess
+from functools import lru_cache
 from pathlib import Path
 from datetime import datetime, timezone
 from typing import Literal
@@ -25,6 +26,17 @@ app = FastAPI(title='DeliverIQ AI', version=settings.app_version)
 logger = logging.getLogger(__name__)
 app.add_middleware(CORSMiddleware, allow_origins=['*'], allow_methods=['*'], allow_headers=['*'])
 place_client = PlaceClient(settings.photon_base_url, settings.overpass_api_url, settings.google_places_api_key)
+
+
+@lru_cache(maxsize=1)
+def _read_processed_orders(path: str, modified_ns: int, size: int) -> pd.DataFrame:
+    return pd.read_csv(path, parse_dates=['order_timestamp'])
+
+
+def processed_orders() -> pd.DataFrame:
+    path = Path('data/processed/orders.csv')
+    stat = path.stat()
+    return _read_processed_orders(str(path.resolve()), stat.st_mtime_ns, stat.st_size)
 
 
 class OrderRequest(BaseModel):
@@ -255,6 +267,7 @@ def location_places(
     latitude: float = Query(ge=-90, le=90),
     longitude: float = Query(ge=-180, le=180),
     category: str = Query(default='restaurant', pattern='^(restaurant|hotel|both)$'),
+    radius_m: int = Query(default=8000, ge=500, le=8000),
     location: str = Query(default='', max_length=200),
     page_token: str | None = Query(default=None, max_length=2000),
 ):
@@ -267,11 +280,11 @@ def location_places(
                 next_page_token = result['next_page_token']
                 source = result['source']
             except (requests.RequestException, ValueError):
-                places = place_client.places(latitude, longitude, category=category, radius_m=8000)
+                places = place_client.places(latitude, longitude, category=category, radius_m=radius_m)
                 next_page_token = None
                 source = places[0]['source'] if places else 'OpenStreetMap search'
         else:
-            places = place_client.places(latitude, longitude, category=category, radius_m=8000)
+            places = place_client.places(latitude, longitude, category=category, radius_m=radius_m)
             next_page_token = None
             source = places[0]['source'] if places else 'OpenStreetMap search'
         return {'places': places, 'next_page_token': next_page_token, 'category': category, 'source': source, 'attribution': '© OpenStreetMap contributors' if source.startswith('OpenStreetMap') else None}
@@ -314,7 +327,7 @@ def chat(request: ChatRequest):
     if not processed.exists():
         return {'answer': 'There is no delivery data available to answer that question yet.', 'sources': []}
 
-    frame = pd.read_csv(processed)
+    frame = processed_orders()
     question = request.message.lower().strip()
     zone_names = [str(zone) for zone in frame['city_zone'].dropna().unique()]
     requested_zone = next((zone for zone in zone_names if zone.lower() in question), None)
@@ -392,13 +405,44 @@ def chat(request: ChatRequest):
 
 @app.get('/analytics/overview')
 def analytics_overview():
+    try:
+        overview = OrderRepository().overview()
+        overview['data_source'] = 'postgresql'
+        return overview
+    except Exception:
+        # Keep the dashboard useful without a configured database.
+        pass
     processed = Path('data/processed/orders.csv')
     if processed.exists():
-        frame = pd.read_csv(processed)
+        frame = processed_orders()
         if frame.empty:
             raise HTTPException(status_code=503, detail='Processed analytics dataset is empty')
         average = float(frame['actual_delivery_time_min'].mean())
         delay_count = int((frame['actual_delivery_time_min'] > 45).sum())
+        trend_frame = frame.copy()
+        latest_date = trend_frame['order_timestamp'].max()
+        trend_frame = trend_frame.loc[
+            trend_frame['order_timestamp'] >= latest_date - pd.Timedelta(days=29)
+        ]
+        trend = trend_frame.assign(date=trend_frame['order_timestamp'].dt.floor('D')).groupby('date').agg(
+            orders=('order_id', 'count'),
+            delivered=('actual_delivery_time_min', lambda values: int((values <= 45).sum())),
+        ).reset_index()
+        delays = {}
+        for column, key in (
+            ('city_zone', 'zone'),
+            ('traffic_level', 'traffic'),
+            ('weather_condition', 'weather'),
+        ):
+            grouped = frame.groupby(column)['actual_delivery_time_min'].mean().sort_values(ascending=False)
+            delays[key] = grouped.reset_index().rename(
+                columns={column: 'city_zone' if key == 'zone' else column,
+                         'actual_delivery_time_min': 'average_delivery_time'}
+            ).to_dict(orient='records')
+        source_flags = pd.to_numeric(
+            frame.get('is_synthetic', pd.Series(index=frame.index, dtype='float64')),
+            errors='coerce',
+        )
         return {
             'total_orders': int(len(frame)),
             'average_delivery_time': round(average, 2),
@@ -406,6 +450,12 @@ def analytics_overview():
             'average_absolute_error': None,
             'delayed_order_count': delay_count,
             'on_time_delivery_percentage': round((1 - delay_count / len(frame)) * 100, 2),
+            'synthetic_orders': int(source_flags.eq(1).sum()),
+            'public_orders': int(source_flags.eq(0).sum()),
+            'unknown_source_orders': int(source_flags.isna().sum()),
+            'data_source': 'processed-csv',
+            'trend': trend.assign(date=trend['date'].astype(str)).to_dict(orient='records'),
+            'delays': delays,
         }
     try:
         return OrderRepository().overview()
@@ -413,8 +463,68 @@ def analytics_overview():
         raise HTTPException(status_code=503, detail='Analytics data and database are unavailable')
 
 
+@app.get('/analytics/provenance')
+def analytics_provenance():
+    try:
+        return {**OrderRepository().provenance(), 'data_source': 'postgresql'}
+    except Exception:
+        processed = Path('data/processed/orders.csv')
+        if not processed.exists():
+            raise HTTPException(status_code=503, detail='Dataset provenance is unavailable')
+        frame = processed_orders()
+        if 'is_synthetic' in frame:
+            source_flags = pd.to_numeric(frame['is_synthetic'], errors='coerce')
+            synthetic = int(source_flags.eq(1).sum())
+            public = int(source_flags.eq(0).sum())
+            unknown = int(source_flags.isna().sum())
+        else:
+            synthetic, public, unknown = 0, 0, int(len(frame))
+        return {
+            'total_orders': int(len(frame)), 'synthetic_orders': synthetic,
+            'public_orders': public, 'unknown_source_orders': unknown,
+            'data_source': 'processed-csv',
+        }
+
+
+@app.get('/analytics/orders')
+def analytics_orders(
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    search: str = Query(default='', max_length=100),
+):
+    """Return a paginated historical-order slice; it never treats it as live orders."""
+    try:
+        return OrderRepository().historical_orders(limit=limit, offset=offset, search=search.strip())
+    except Exception:
+        processed = Path('data/processed/orders.csv')
+        if not processed.exists():
+            raise HTTPException(status_code=503, detail='Historical orders are unavailable')
+        frame = processed_orders()
+        if search.strip():
+            needle = search.strip()
+            mask = frame['order_id'].astype(str).str.contains(needle, case=False, na=False, regex=False)
+            for column in ('city', 'city_zone'):
+                if column in frame:
+                    mask |= frame[column].astype(str).str.contains(needle, case=False, na=False, regex=False)
+            frame = frame.loc[mask]
+        frame = frame.sort_values('order_timestamp', ascending=False)
+        total = len(frame)
+        columns = [column for column in (
+            'order_id', 'order_timestamp', 'city', 'city_zone', 'traffic_level',
+            'weather_condition', 'rider_id', 'actual_delivery_time_min',
+            'data_source', 'is_synthetic',
+        ) if column in frame]
+        orders = frame.iloc[offset:offset + limit][columns].copy()
+        orders['order_timestamp'] = orders['order_timestamp'].astype(str)
+        return {'total_orders': int(total), 'orders': orders.where(pd.notna(orders), None).to_dict(orient='records')}
+
+
 @app.get('/analytics/live')
 def analytics_live():
+    try:
+        return OrderRepository().analytics_live()
+    except Exception:
+        logger.info('PostgreSQL unavailable for live analytics; checking the bundled historical dataset')
     processed = Path('data/processed/orders.csv')
     if not processed.exists():
         return {
@@ -425,7 +535,7 @@ def analytics_live():
             'last_order_timestamp': None,
             'database': 'unavailable',
         }
-    frame = pd.read_csv(processed, parse_dates=['order_timestamp'])
+    frame = processed_orders()
     synthetic = bool(frame['is_synthetic'].fillna(0).astype(int).eq(1).all()) if 'is_synthetic' in frame else None
     return {
         'status': 'available',
@@ -435,15 +545,22 @@ def analytics_live():
         'last_order_timestamp': frame['order_timestamp'].max().isoformat() if len(frame) else None,
         'database': 'not-connected',
         'row_count': int(len(frame)),
+        'public_order_count': int(pd.to_numeric(frame['is_synthetic'], errors='coerce').eq(0).sum()) if 'is_synthetic' in frame else 0,
+        'synthetic_order_count': int(pd.to_numeric(frame['is_synthetic'], errors='coerce').eq(1).sum()) if 'is_synthetic' in frame else 0,
+        'unknown_source_order_count': int(pd.to_numeric(frame['is_synthetic'], errors='coerce').isna().sum()) if 'is_synthetic' in frame else int(len(frame)),
     }
 
 
 @app.get('/analytics/delays')
 def analytics_delays():
+    try:
+        return OrderRepository().analytics_delays()
+    except Exception:
+        logger.info('PostgreSQL unavailable for delay analytics; using the bundled historical dataset')
     processed = Path('data/processed/orders.csv')
     if not processed.exists():
         raise HTTPException(status_code=503, detail='Processed analytics data unavailable')
-    frame = pd.read_csv(processed)
+    frame = processed_orders()
     zone = frame.groupby('city_zone')['actual_delivery_time_min'].mean().sort_values(ascending=False)
     traffic = frame.groupby('traffic_level')['actual_delivery_time_min'].mean().sort_values(ascending=False)
     weather = frame.groupby('weather_condition')['actual_delivery_time_min'].mean().sort_values(ascending=False)
@@ -456,10 +573,14 @@ def analytics_delays():
 
 @app.get('/analytics/festival')
 def analytics_festival():
+    try:
+        return OrderRepository().analytics_festival()
+    except Exception:
+        logger.info('PostgreSQL unavailable for festival analytics; using the bundled historical dataset')
     processed = Path('data/processed/orders.csv')
     if not processed.exists():
         raise HTTPException(status_code=503, detail='Processed analytics data unavailable')
-    frame = pd.read_csv(processed)
+    frame = processed_orders()
     normal = frame.loc[frame['is_festival'] == 0, 'actual_delivery_time_min']
     festival = frame.loc[frame['is_festival'] == 1, 'actual_delivery_time_min']
     if normal.empty or festival.empty:
@@ -492,6 +613,6 @@ def analytics_riders():
     processed = Path('data/processed/orders.csv')
     if not processed.exists():
         raise HTTPException(status_code=503, detail='Processed analytics data unavailable')
-    frame = pd.read_csv(processed)
+    frame = processed_orders()
     workload = frame.groupby('rider_id').agg(order_count=('order_id', 'count'), avg_delivery_min=('actual_delivery_time_min', 'mean'), avg_active_orders=('active_rider_orders', 'mean')).sort_values('avg_delivery_min', ascending=False)
     return {'riders': workload.head(100).reset_index().to_dict(orient='records')}

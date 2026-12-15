@@ -25,7 +25,7 @@ The FastAPI service publishes interactive OpenAPI documentation at `/docs` and a
 |---|---|---|
 | `GET` | `/locations/cities?state=Karnataka` | Finds mapped city/town results for an Indian state/UT. |
 | `GET` | `/locations/search?q=...` | Geocodes an Indian address, locality or landmark. |
-| `GET` | `/locations/places?latitude=...&longitude=...&category=restaurant` | Lists mapped restaurants/hotels; optional Google Places text search supports `location` and `page_token`. |
+| `GET` | `/locations/places?latitude=...&longitude=...&category=restaurant` | Lists mapped restaurants/hotels; `radius_m` is bounded from 500 to 8,000. Optional Google Places text search supports `location` and `page_token`. |
 | `GET` | `/locations/restaurants?latitude=...&longitude=...` | Compatibility endpoint for restaurant lookup. |
 | `POST` | `/routing/route` | Requests a road route; identifies straight-line fallback separately when road providers fail. |
 
@@ -35,7 +35,9 @@ Location and routing results are best effort and should be attributed to their p
 
 | Method | Path | Purpose |
 |---|---|---|
-| `GET` | `/analytics/overview`, `/analytics/live`, `/analytics/delays`, `/analytics/festival`, `/analytics/model`, `/analytics/riders` | Historical demo-data summaries and model metadata. |
+| `GET` | `/analytics/overview`, `/analytics/live`, `/analytics/delays`, `/analytics/festival`, `/analytics/model`, `/analytics/riders` | Historical-order summaries and model metadata. Overview includes chart aggregates for the operations dashboard. |
+| `GET` | `/analytics/provenance` | Counts public-source, synthetic, and unknown-source historical orders separately. |
+| `GET` | `/analytics/orders?limit=100&offset=0&search=...` | Returns a paginated historical-order slice including source provenance. |
 | `POST` | `/chat` | Answers supported operations questions from the available dataset. |
 
-Analytics use the bundled or generated historical CSV unless configured for database-backed repository paths; they do not represent active customer orders.
+Analytics use PostgreSQL when available and a cached bundled/generated CSV fallback otherwise. Historical orders are not active customer orders. The public restaurant directory returns community-mapped business listings, not delivery transactions.

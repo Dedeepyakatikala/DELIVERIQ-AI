@@ -1,13 +1,251 @@
 {
-  "evaluation_status": "historical-reference-invalidated-by-target-copy-in-feature-file",
-  "leakage_note": "This legacy feature CSV included actual_delivery_time_min. Do not report these results as a valid sealed-test evaluation; regenerate a split with the corrected split script and evaluate once.",
-  "rows": 750,
-  "metrics": {
-    "mae": 4.602971327207284,
-    "rmse": 5.816412338630964,
-    "r2": 0.8229951909231851,
-    "median_absolute_error": 3.768634087176828,
-    "within_5_min_pct": 61.6,
-    "within_10_min_pct": 90.4
+  "evaluation_status": "sealed-test-final-one-pass",
+  "rows": 75000,
+  "baseline": {
+    "name": "development-set median",
+    "value_min": 44.362547947150134,
+    "metrics": {
+      "mae": 15.626521139328238,
+      "rmse": 20.898814872344012,
+      "r2": -0.16407361123779474,
+      "median_absolute_error": 11.739911465116087,
+      "within_5_min_pct": 23.183999999999997,
+      "within_10_min_pct": 43.86
+    }
+  },
+  "model": {
+    "name": "selected validation model",
+    "metrics": {
+      "mae": 4.977423833564901,
+      "rmse": 6.311258538099431,
+      "r2": 0.8938380055705111,
+      "median_absolute_error": 4.1431019865486185,
+      "within_5_min_pct": 58.284000000000006,
+      "within_10_min_pct": 88.97333333333334
+    }
+  },
+  "festival_shift": {
+    "slice": "second-year festival orders with increased demand, traffic and preparation time in the latest chronological sealed-test period",
+    "shifted_festival": {
+      "rows": 15915,
+      "model": {
+        "mae": 6.999196344065647,
+        "rmse": 8.527843595391145,
+        "r2": 0.6969263398440142,
+        "median_absolute_error": 6.297462070748324,
+        "within_5_min_pct": 40.408419729814646,
+        "within_10_min_pct": 74.70311027332704
+      },
+      "median_baseline": {
+        "mae": 32.4214242888926,
+        "rmse": 35.90171379782216,
+        "r2": -4.371555924799936,
+        "median_absolute_error": 31.11870202314296,
+        "within_5_min_pct": 2.0169651272384543,
+        "within_10_min_pct": 5.422557335846685
+      }
+    },
+    "earlier_regime_festival_reference": null,
+    "normal_period": {
+      "rows": 59085,
+      "model": {
+        "mae": 4.432843830101763,
+        "rmse": 5.565270445577052,
+        "r2": 0.8494262235409725,
+        "median_absolute_error": 3.733422597262063,
+        "within_5_min_pct": 63.0989252771431,
+        "within_10_min_pct": 92.81712786663282
+      },
+      "median_baseline": {
+        "mae": 11.102684571242985,
+        "rmse": 14.395180089612394,
+        "r2": -0.007421001114755299,
+        "median_absolute_error": 9.098996830258876,
+        "within_5_min_pct": 28.885503935008888,
+        "within_10_min_pct": 54.21342134213422
+      }
+    }
+  },
+  "error_analysis": {
+    "slices": {
+      "traffic_level": {
+        "High": {
+          "rows": 20777,
+          "mae_min": 5.2758
+        },
+        "Jam": {
+          "rows": 9816,
+          "mae_min": 6.3119
+        },
+        "Low": {
+          "rows": 15121,
+          "mae_min": 4.4098
+        },
+        "Medium": {
+          "rows": 29286,
+          "mae_min": 4.6116
+        }
+      },
+      "weather_condition": {
+        "Clear": {
+          "rows": 43678,
+          "mae_min": 4.9761
+        },
+        "Cloudy": {
+          "rows": 18600,
+          "mae_min": 4.9618
+        },
+        "Heavy Rain": {
+          "rows": 3065,
+          "mae_min": 5.2358
+        },
+        "Rain": {
+          "rows": 9657,
+          "mae_min": 4.9315
+        }
+      },
+      "city_zone": {
+        "Central": {
+          "rows": 14955,
+          "mae_min": 4.9482
+        },
+        "East": {
+          "rows": 15179,
+          "mae_min": 4.9773
+        },
+        "North": {
+          "rows": 14846,
+          "mae_min": 4.96
+        },
+        "South": {
+          "rows": 15041,
+          "mae_min": 5.0524
+        },
+        "West": {
+          "rows": 14979,
+          "mae_min": 4.9488
+        }
+      },
+      "distance_band": {
+        "Short": {
+          "rows": 32631,
+          "mae_min": 4.9218
+        },
+        "Medium": {
+          "rows": 32939,
+          "mae_min": 4.9576
+        },
+        "Long": {
+          "rows": 9171,
+          "mae_min": 5.1535
+        },
+        "Very Long": {
+          "rows": 259,
+          "mae_min": 8.2655
+        }
+      }
+    },
+    "largest_absolute_errors": [
+      {
+        "order_id": "SYN-0260781",
+        "actual_delivery_time_min": 156.25007055660262,
+        "predicted_delivery_time_min": 117.63734318315258,
+        "absolute_error_min": 38.61272737345004,
+        "traffic_level": "High",
+        "weather_condition": "Cloudy",
+        "city_zone": "South",
+        "is_festival": 1
+      },
+      {
+        "order_id": "SYN-0453110",
+        "actual_delivery_time_min": 164.24068076005202,
+        "predicted_delivery_time_min": 125.88473695777463,
+        "absolute_error_min": 38.35594380227738,
+        "traffic_level": "Jam",
+        "weather_condition": "Clear",
+        "city_zone": "East",
+        "is_festival": 1
+      },
+      {
+        "order_id": "SYN-0036842",
+        "actual_delivery_time_min": 158.1981269020618,
+        "predicted_delivery_time_min": 122.69412936737636,
+        "absolute_error_min": 35.50399753468544,
+        "traffic_level": "High",
+        "weather_condition": "Cloudy",
+        "city_zone": "East",
+        "is_festival": 0
+      },
+      {
+        "order_id": "SYN-0017554",
+        "actual_delivery_time_min": 159.88453550969305,
+        "predicted_delivery_time_min": 125.05857506412067,
+        "absolute_error_min": 34.82596044557238,
+        "traffic_level": "High",
+        "weather_condition": "Cloudy",
+        "city_zone": "East",
+        "is_festival": 1
+      },
+      {
+        "order_id": "SYN-0215951",
+        "actual_delivery_time_min": 142.3912171243629,
+        "predicted_delivery_time_min": 107.766331133637,
+        "absolute_error_min": 34.6248859907259,
+        "traffic_level": "Jam",
+        "weather_condition": "Rain",
+        "city_zone": "Central",
+        "is_festival": 0
+      },
+      {
+        "order_id": "SYN-0262752",
+        "actual_delivery_time_min": 160.0323338922192,
+        "predicted_delivery_time_min": 125.54308608916688,
+        "absolute_error_min": 34.489247803052336,
+        "traffic_level": "Jam",
+        "weather_condition": "Clear",
+        "city_zone": "West",
+        "is_festival": 1
+      },
+      {
+        "order_id": "SYN-0309428",
+        "actual_delivery_time_min": 157.34488969931496,
+        "predicted_delivery_time_min": 124.97166058926267,
+        "absolute_error_min": 32.37322911005229,
+        "traffic_level": "Jam",
+        "weather_condition": "Rain",
+        "city_zone": "West",
+        "is_festival": 1
+      },
+      {
+        "order_id": "SYN-0091082",
+        "actual_delivery_time_min": 142.89447245171226,
+        "predicted_delivery_time_min": 111.45562576529122,
+        "absolute_error_min": 31.438846686421044,
+        "traffic_level": "Jam",
+        "weather_condition": "Clear",
+        "city_zone": "South",
+        "is_festival": 0
+      },
+      {
+        "order_id": "SYN-0396966",
+        "actual_delivery_time_min": 138.522170998225,
+        "predicted_delivery_time_min": 107.95017790816097,
+        "absolute_error_min": 30.571993090064026,
+        "traffic_level": "Jam",
+        "weather_condition": "Clear",
+        "city_zone": "West",
+        "is_festival": 0
+      },
+      {
+        "order_id": "SYN-0071286",
+        "actual_delivery_time_min": 107.50670834972,
+        "predicted_delivery_time_min": 77.66088708919064,
+        "absolute_error_min": 29.845821260529362,
+        "traffic_level": "Medium",
+        "weather_condition": "Heavy Rain",
+        "city_zone": "North",
+        "is_festival": 1
+      }
+    ]
   }
 }

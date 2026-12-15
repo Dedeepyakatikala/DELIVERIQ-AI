@@ -13,7 +13,7 @@ ORDER_COLUMNS = [
     'distance_km', 'estimated_prep_time_min', 'actual_prep_time_min', 'weather_condition',
     'weather_source', 'temperature_c', 'rainfall_mm', 'traffic_level', 'route_duration_min', 'rider_rating',
     'active_rider_orders', 'vehicle_type', 'vehicle_condition', 'order_hour', 'order_day',
-    'is_weekend', 'is_peak_hour', 'is_festival', 'festival_name', 'demand_level',
+    'is_weekend', 'is_peak_hour', 'is_festival', 'festival_shift', 'festival_name', 'demand_level',
     'actual_delivery_time_min', 'data_source', 'is_synthetic',
 ]
 

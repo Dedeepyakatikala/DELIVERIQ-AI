@@ -1,7 +1,8 @@
 {
-  "model_version": "20261214134113",
-  "dataset_version": "synthetic-v1-seed42",
-  "selected_model": "hist_gradient_boosting",
+  "model_version": "20261215051129",
+  "dataset_version": "synthetic-v3-india-state-cities-festival-shift-seed42",
+  "selected_model": "hist_gradient_boosting_tuned_160",
+  "tuned_family": "hist_gradient_boosting",
   "feature_columns": [
     "distance_km",
     "estimated_prep_time_min",
@@ -22,31 +23,47 @@
     "demand_level"
   ],
   "prediction_stage": "order-placement-estimate",
-  "training_timestamp": "2026-12-14T13:41:13.144221+00:00",
+  "training_timestamp": "2026-12-15T05:11:29.098493+00:00",
   "validation_metrics": {
     "median_baseline": {
-      "mae": 11.576541766320712,
-      "rmse": 14.806877241508275,
-      "r2": -0.01130304121794623,
-      "median_absolute_error": 9.579525473434884,
-      "within_5_min_pct": 26.535947712418302,
-      "within_10_min_pct": 50.45751633986928
+      "mae": 11.130253560597096,
+      "rmse": 14.349111735575827,
+      "r2": -0.005746305081439251,
+      "median_absolute_error": 9.180132240974562,
+      "within_5_min_pct": 28.416993464052286,
+      "within_10_min_pct": 53.77908496732026
     },
     "random_forest": {
-      "mae": 5.21505546814769,
-      "rmse": 6.538849993764466,
-      "r2": 0.8027772044371297,
-      "median_absolute_error": 4.53652180221804,
-      "within_5_min_pct": 53.333333333333336,
-      "within_10_min_pct": 87.7124183006536
+      "mae": 4.567275363081732,
+      "rmse": 5.7219945131617385,
+      "r2": 0.840068767204121,
+      "median_absolute_error": 3.87954678110993,
+      "within_5_min_pct": 61.498039215686276,
+      "within_10_min_pct": 92.08627450980393
     },
     "hist_gradient_boosting": {
-      "mae": 4.673883682249671,
-      "rmse": 5.868263736825878,
-      "r2": 0.8411549777764531,
-      "median_absolute_error": 3.8445443210101686,
-      "within_5_min_pct": 61.43790849673203,
-      "within_10_min_pct": 90.06535947712419
+      "mae": 4.421183030140797,
+      "rmse": 5.548859286649786,
+      "r2": 0.8496006933053794,
+      "median_absolute_error": 3.7521753781599507,
+      "within_5_min_pct": 63.31503267973856,
+      "within_10_min_pct": 92.89542483660131
+    },
+    "hist_gradient_boosting_tuned_120": {
+      "mae": 4.409858687479728,
+      "rmse": 5.533361281483852,
+      "r2": 0.850439652816299,
+      "median_absolute_error": 3.740698903640432,
+      "within_5_min_pct": 63.50065359477124,
+      "within_10_min_pct": 92.97254901960784
+    },
+    "hist_gradient_boosting_tuned_160": {
+      "mae": 4.405306674495763,
+      "rmse": 5.527022751783882,
+      "r2": 0.8507821027977955,
+      "median_absolute_error": 3.7345579870465304,
+      "within_5_min_pct": 63.46666666666667,
+      "within_10_min_pct": 93.03921568627452
     }
   },
   "primary_metric": "mae",

@@ -21,6 +21,10 @@ Load at least 500,000 rows, then run `python scripts/benchmark_postgres.py`. It 
 
 `weather_source` was added as a provenance field. New databases get it from `sql/schema.sql`; existing databases apply `sql/migrations/001_weather_source.sql`. Existing databases also apply `sql/migrations/002_rider_history_index.sql` once to replace the old rider index with the stable order tie-break index. The loader maps the field by column name and fills `unknown` for older source files. After loading, run `python scripts/check_schema_evolution.py` to verify the field and that the established zone/time query still executes.
 
+`festival_shift` is stored for the dataset's shifted-festival analysis. New databases get it from `sql/schema.sql`; existing databases apply `sql/migrations/003_festival_shift.sql` before reloading data. The local Compose stack applies this migration on first database initialization.
+
+The API reuses SQLAlchemy engines and caches the processed CSV by file signature for the CSV fallback. The main dashboard reads pre-aggregated trend and delay data from the API and requests only a small, paginated order slice; it does not reread the full history on each refresh.
+
 ## Partitioning design (optional stretch)
 
 For a sustained 500,000-row and growing history, monthly range partitions on `order_timestamp` are the proposed next step. Time-bounded festival and history queries can prune unrelated months; the same boundary aligns with chronological model splits and allows old periods to be archived. PostgreSQL unique constraints on a partitioned table must include the partition key, so a migration must change the current global `order_id` primary key to `(order_id, order_timestamp)` or maintain a separate global order-ID registry. The app currently assumes a global order ID, so partitioning is documented in `sql/partitioning.sql` but deliberately not activated until that key behavior is designed and tested.

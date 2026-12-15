@@ -13,6 +13,7 @@ services:
       - ./sql/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
       - ./sql/indexes.sql:/docker-entrypoint-initdb.d/02-indexes.sql:ro
       - ./sql/migrations/001_weather_source.sql:/docker-entrypoint-initdb.d/03-weather-source.sql:ro
+      - ./sql/migrations/003_festival_shift.sql:/docker-entrypoint-initdb.d/04-festival-shift.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U deliveriq -d deliveriq"]
       interval: 5s

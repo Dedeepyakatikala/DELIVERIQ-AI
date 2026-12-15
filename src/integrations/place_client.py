@@ -18,7 +18,7 @@ class PlaceClient:
         self.photon_base_url = photon_base_url.rstrip('/')
         self.overpass_url = overpass_url
         self.google_places_api_key = google_places_api_key
-        self.headers = {'User-Agent': 'DeliverIQ-AI/0.1 (delivery ETA demo)'}
+        self.headers = {'User-Agent': 'DeliverIQ-AI/1.0 (OpenStreetMap place search)'}
 
     def google_places(self, query: str, page_token: str | None = None, category: str = 'restaurant') -> dict:
         if not self.google_places_api_key:
